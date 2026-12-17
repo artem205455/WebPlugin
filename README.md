@@ -1,4 +1,4 @@
-# Cobblemon Paper Port — автономный веб-хостинг для Paper
+# WebPlugin — автономный веб-хостинг для Paper
 
 Это **самостоятельный веб-плагин** для Minecraft Paper 1.21.11 (Java 21, Kotlin).
 Он не содержит игровых сущностей, игровых механик, команд, прав, Cobblemon API или зависимостей Fabric/Forge/NeoForge/Cobblemon.

@@ -258,10 +258,10 @@ class PhpRuntimeManager(
         fun addName(name: String) {
             if (name.isBlank()) return
             if (name.contains('/') || name.contains('\\')) {
-                resolveFilePath(name)?.let { paths += it }
+                resolveFilePath(name)?.let { paths.add(it) }
             } else {
-                names += name
-                if (windows && !name.lowercase().endsWith(".exe")) names += "$name.exe"
+                names.add(name)
+                if (windows && !name.lowercase().endsWith(".exe")) names.add("$name.exe")
             }
         }
 
@@ -273,9 +273,9 @@ class PhpRuntimeManager(
                 }
                 if (cfg.autoDetect && cfg.mode != "builtin") {
                     val sibling = explicit.parent?.resolve(if (windows) "php-cgi.exe" else "php-cgi")
-                    if (sibling != null && Files.isRegularFile(sibling)) paths += sibling
+                    if (sibling != null && Files.isRegularFile(sibling)) paths.add(sibling)
                 }
-                paths += explicit
+                paths.add(explicit)
             } else {
                 if (cfg.autoDetect) {
                     if (cfg.mode != "builtin") {
@@ -300,9 +300,9 @@ class PhpRuntimeManager(
         if (paths.isEmpty() && names.isEmpty()) addName("php-cgi")
 
         val candidates = LinkedHashSet<Path>()
-        candidates += paths
+        candidates.addAll(paths)
         for (name in names) {
-            resolveOnPath(name)?.let { candidates += it }
+            resolveOnPath(name)?.let { candidates.add(it) }
         }
         if (candidates.isEmpty()) {
             throw PhpException(

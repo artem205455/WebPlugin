@@ -61,7 +61,9 @@ class TrustedProxies(entries: List<String>, private val log: LogManager) {
     }
 
     private val rawEntries: List<String> = entries.mapNotNull { entry ->
-        parse(entry)?.also { } ?: run {
+        if (parse(entry) != null) {
+            entry
+        } else {
             log.warn(LogCategory.SECURITY, "Ignoring invalid trusted proxy entry '${log.sanitize(entry)}'")
             null
         }

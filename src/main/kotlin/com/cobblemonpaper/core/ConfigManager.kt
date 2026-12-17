@@ -55,13 +55,11 @@ class ConfigManager(
                 LoadedFile(fallback, listOf(message), emptyList())
             }
             val configLoaded = loadSafe("config.yml")
-            val webLoaded: LoadedFile?
-            val webLoadError: String?
+            var webLoaded: LoadedFile? = null
+            var webLoadError: String? = null
             try {
                 webLoaded = readWithDefaults("web.yml")
-                webLoadError = null
             } catch (e: Exception) {
-                webLoaded = null
                 webLoadError = e.message ?: "YAML syntax error"
                 log.error(LogCategory.WEB, "web.yml is invalid: $webLoadError. The web server is disabled and the file was not modified.")
             }

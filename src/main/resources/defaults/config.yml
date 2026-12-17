@@ -1,0 +1,8 @@
+# Cobblemon Paper Port – main configuration
+# This plugin is a standalone embedded web hosting plugin for Paper.
+# web.yml contains all web server, domain, TLS, PHP and proxy settings.
+config-version: 1
+
+general:
+  # Enables debug lines in the plugin's own log files.
+  debug: false

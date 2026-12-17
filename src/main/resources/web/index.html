@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Мой сайт</title>
+    <link rel="stylesheet" href="/assets/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body class="site-body">
+<nav class="navbar navbar-expand-lg navbar-dark site-nav">
+    <div class="container">
+        <a class="navbar-brand d-flex align-items-center gap-2" href="/">
+            <img src="/assets/images/logo.svg" alt="" width="28" height="28">
+            <span>Мой сайт</span>
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#siteNav" aria-controls="siteNav" aria-expanded="false" aria-label="Открыть меню">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="siteNav">
+            <ul class="navbar-nav ms-auto align-items-lg-center gap-lg-2">
+                <li class="nav-item"><a class="nav-link" href="#about">О сайте</a></li>
+                <li class="nav-item"><a class="nav-link" href="#capabilities">Возможности</a></li>
+                <li class="nav-item"><a class="nav-link" href="#files">Файлы сайта</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<header class="site-hero" id="about">
+    <div class="container">
+        <p class="eyebrow">Встроенный веб-хостинг</p>
+        <h1 class="display-4 fw-semibold mb-3">Мой сайт на Paper</h1>
+        <p class="lead text-muted-soft mb-4">
+            Это стандартная стартовая страница. Замените файлы в
+            <code>plugins/CobblemonPaper/web/</code> своим HTML, CSS, JavaScript и PHP —
+            изменения начнут отдаваться со следующего запроса без перезапуска сервера.
+        </p>
+        <a class="btn btn-accent" href="#files">Как редактировать сайт</a>
+    </div>
+</header>
+
+<main>
+    <section class="py-5" id="capabilities">
+        <div class="container">
+            <div class="mb-4">
+                <p class="eyebrow">Хостинг</p>
+                <h2 class="h3 fw-semibold">Что доступно вашему сайту</h2>
+            </div>
+            <div class="row g-3">
+                <div class="col-md-6 col-xl-3">
+                    <div class="surface h-100 p-4">
+                        <h3 class="h6 fw-semibold text-accent">HTML, CSS, JS</h3>
+                        <p class="small text-muted-soft mb-0">Статические страницы, стили, скрипты, изображения, шрифты и локальный Bootstrap 5.</p>
+                    </div>
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <div class="surface h-100 p-4">
+                        <h3 class="h6 fw-semibold text-accent">PHP</h3>
+                        <p class="small text-muted-soft mb-0">Файлы <code>.php</code> выполняются через установленный PHP Runtime (FastCGI или управляемый <code>php -S</code>).</p>
+                    </div>
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <div class="surface h-100 p-4">
+                        <h3 class="h6 fw-semibold text-accent">HTTP и HTTPS</h3>
+                        <p class="small text-muted-soft mb-0">Привязка к адресу и порту из <code>web.yml</code>, PEM-сертификаты в <code>tls/</code>, TLS 1.2/1.3 и редирект HTTP → HTTPS.</p>
+                    </div>
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <div class="surface h-100 p-4">
+                        <h3 class="h6 fw-semibold text-accent">Обновления без перезапуска</h3>
+                        <p class="small text-muted-soft mb-0">Изменения файлов в <code>web/</code> автоматически сбрасывают кэш. Перезапуск Paper не требуется.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="py-5 site-section-alt" id="files">
+        <div class="container">
+            <div class="row g-4 align-items-start">
+                <div class="col-lg-7">
+                    <p class="eyebrow">Редактирование</p>
+                    <h2 class="h3 fw-semibold mb-3">Сайт — это обычные файлы</h2>
+                    <p class="text-muted-soft mb-3">
+                        Открывайте и редактируйте файлы непосредственно в
+                        <code>plugins/CobblemonPaper/web/</code>. Главная страница — <code>index.html</code>,
+                        ошибки — <code>404.html</code> и <code>500.html</code>, ресурсы — в
+                        <code>assets/</code>.
+                    </p>
+                    <p class="text-muted-soft mb-0">
+                        Настройки сервера находятся в <code>plugins/CobblemonPaper/web.yml</code>,
+                        сертификаты и ключи — в <code>plugins/CobblemonPaper/tls/</code>.
+                        После изменения <code>web.yml</code> или файлов <code>tls/</code> перезапустите Paper;
+                        изменения файлов сайта в <code>web/</code> применяются со следующего запроса.
+                        Состояние веб-сервера и ошибки записываются в <code>plugins/CobblemonPaper/logs/</code>.
+                    </p>
+                </div>
+                <div class="col-lg-5">
+                    <div class="surface p-4">
+                        <p class="eyebrow mb-2">Структура</p>
+                        <ul class="small text-muted-soft mb-0 ps-3">
+                            <li><code>web/</code> — файлы сайта</li>
+                            <li><code>tls/</code> — PEM-сертификат и приватный ключ</li>
+                            <li><code>web.yml</code> — домен, порт, TLS, PHP, reverse proxy</li>
+                            <li><code>logs/</code> — журналы веб-сервера</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<footer class="site-footer">
+    <div class="container d-flex flex-column flex-md-row justify-content-between gap-2 small text-muted-soft">
+        <span>© <span data-current-year>Cobblemon Paper Port</span></span>
+        <span>Встроенный веб-хостинг для Paper</span>
+    </div>
+</footer>
+
+<script src="/assets/js/bootstrap.bundle.min.js"></script>
+<script src="/assets/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+name: CobblemonPaper
+version: '${version}'
+main: com.cobblemonpaper.CobblemonPaperPlugin
+api-version: '1.21'
+load: POSTWORLD
+authors: [Cobblemon Paper Port]
+description: Standalone embedded web hosting plugin for Paper (HTTP/HTTPS, domains, static site, PHP, reverse proxy).

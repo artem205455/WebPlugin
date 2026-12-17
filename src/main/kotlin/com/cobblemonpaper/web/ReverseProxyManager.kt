@@ -20,9 +20,11 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.*
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.websocket.Frame
+import io.ktor.websocket.close
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.runBlocking
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -285,7 +287,7 @@ class ReverseProxyManager(
                 }
             } catch (_: Throwable) {
             } finally {
-                runCatching { upstream.close(io.ktor.websocket.CloseReason(io.ktor.websocket.CloseReason.Codes.NORMAL, null)) }
+                runCatching { upstream.close(io.ktor.websocket.CloseReason(io.ktor.websocket.CloseReason.Codes.NORMAL, "")) }
             }
         }
         val b = launch {
@@ -299,7 +301,7 @@ class ReverseProxyManager(
                 }
             } catch (_: Throwable) {
             } finally {
-                runCatching { server.close(io.ktor.websocket.CloseReason(io.ktor.websocket.CloseReason.Codes.NORMAL, null)) }
+                runCatching { server.close(io.ktor.websocket.CloseReason(io.ktor.websocket.CloseReason.Codes.NORMAL, "")) }
             }
         }
         joinAll(a, b)
@@ -346,27 +348,29 @@ class ReverseProxyManager(
         val url = route.upstream
         val started = System.nanoTime()
         try {
-            httpClient.prepareGet(url) {
-                timeout {
-                    requestTimeoutMillis = cfg.proxy.healthCheckIntervalSeconds.coerceAtMost(10L) * 1000L
-                    connectTimeoutMillis = cfg.proxy.connectTimeoutSeconds * 1000L
-                    socketTimeoutMillis = 10_000L
-                }
-            }.execute { response ->
-                val latency = (System.nanoTime() - started) / 1_000_000L
-                val healthy = response.status.value < 500
-                val changed = synchronized(state) {
-                    val previous = state.healthy
-                    state.healthy = healthy
-                    state.lastStatus = response.status.value
-                    state.latencyMs = latency
-                    state.lastError = if (healthy) null else "HTTP ${response.status.value}"
-                    state.consecutiveFailures = if (healthy) 0 else state.consecutiveFailures + 1
-                    previous != healthy
-                }
-                if (changed) {
-                    if (healthy) log.info(LogCategory.WEB, "Upstream ${route.host}${route.pathPrefix} recovered (HTTP ${response.status.value})")
-                    else log.warn(LogCategory.WEB, "Upstream ${route.host}${route.pathPrefix} unhealthy: HTTP ${response.status.value}")
+            runBlocking {
+                httpClient.prepareGet(url) {
+                    timeout {
+                        requestTimeoutMillis = cfg.proxy.healthCheckIntervalSeconds.coerceAtMost(10L) * 1000L
+                        connectTimeoutMillis = cfg.proxy.connectTimeoutSeconds * 1000L
+                        socketTimeoutMillis = 10_000L
+                    }
+                }.execute { response ->
+                    val latency = (System.nanoTime() - started) / 1_000_000L
+                    val healthy = response.status.value < 500
+                    val changed = synchronized(state) {
+                        val previous = state.healthy
+                        state.healthy = healthy
+                        state.lastStatus = response.status.value
+                        state.latencyMs = latency
+                        state.lastError = if (healthy) null else "HTTP ${response.status.value}"
+                        state.consecutiveFailures = if (healthy) 0 else state.consecutiveFailures + 1
+                        previous != healthy
+                    }
+                    if (changed) {
+                        if (healthy) log.info(LogCategory.WEB, "Upstream ${route.host}${route.pathPrefix} recovered (HTTP ${response.status.value})")
+                        else log.warn(LogCategory.WEB, "Upstream ${route.host}${route.pathPrefix} unhealthy: HTTP ${response.status.value}")
+                    }
                 }
             }
         } catch (e: Throwable) {

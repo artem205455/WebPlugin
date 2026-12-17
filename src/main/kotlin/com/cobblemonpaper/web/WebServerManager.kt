@@ -285,6 +285,7 @@ class WebServerManager(
                     })
                 }
             }
+            val serverLog = log
             val newServer = try {
                 embeddedServer(Netty, environment = environment, configure = engineConfig) {
                     install(ServerWebSockets)
@@ -300,7 +301,7 @@ class WebServerManager(
                                         gw.handle(call)
                                     }
                                 } catch (e: TimeoutCancellationException) {
-                                    log.warn(LogCategory.WEB, "Request timed out after ${requestTimeoutMs}ms: ${call.request.uri.take(200)}")
+                                    serverLog.warn(LogCategory.WEB, "Request timed out after ${requestTimeoutMs}ms: ${call.request.local.uri.take(200)}")
                                     runCatching {
                                         WebResponses.error(
                                             call, WebResponses.httpStatus(504), "Request timeout",

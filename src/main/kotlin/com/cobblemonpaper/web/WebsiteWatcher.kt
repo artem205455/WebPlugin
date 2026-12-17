@@ -78,7 +78,7 @@ class WebsiteWatcher(
                 StandardWatchEventKinds.ENTRY_DELETE,
                 StandardWatchEventKinds.ENTRY_MODIFY
             )
-            watched += dir
+            watched.add(dir)
         } catch (_: Throwable) {
         }
     }

@@ -15,7 +15,7 @@ class DomainManager(
     private val configProvider: () -> WebConfig,
     private val log: LogManager
 ) {
-    fun evaluate(info: RequestInfo): HostDecision {
+    fun evaluate(info: RequestInfo, localAccess: Boolean = false): HostDecision {
         val cfg = configProvider()
         val domain = cfg.domain
         if (!domain.enabled) return HostDecision.Allowed
@@ -25,6 +25,9 @@ class DomainManager(
             log.security("Rejected unexpected Host '${log.sanitize(host)}' from ${info.clientIp} (expected ${domain.hostname})")
             return HostDecision.Reject(421, "Misdirected request: unexpected Host header")
         }
+        // Loopback access on the dedicated local listener must not be redirected
+        // to the public canonical URL; Host validation above still applies.
+        if (localAccess && domain.allowLocalhost && isLoopbackHost(host)) return HostDecision.Allowed
         if (!domain.redirectToCanonical || domain.canonicalUrl.isBlank()) return HostDecision.Allowed
         val canonical = try { URI(domain.canonicalUrl) } catch (_: Exception) { return HostDecision.Allowed }
         val canonicalScheme = canonical.scheme?.lowercase(Locale.ROOT) ?: return HostDecision.Allowed
@@ -43,6 +46,9 @@ class DomainManager(
         log.debug(LogCategory.WEB, "Canonical redirect to $location")
         return HostDecision.Redirect(location)
     }
+
+    private fun isLoopbackHost(host: String): Boolean =
+        host == "localhost" || host == "127.0.0.1" || host == "::1"
 
     fun allowedHosts(domain: DomainConfig): List<String> {
         val hosts = ArrayList<String>()
@@ -68,7 +74,7 @@ class DomainManager(
             return location
         }
         val host = if (info.host.contains(':') && !info.host.startsWith("[")) "[${info.host}]" else info.host
-        val portPart = if (cfg.port != 443) ":${cfg.port}" else ""
+        val portPart = if (cfg.publicListener.port != 443) ":${cfg.publicListener.port}" else ""
         return "https://$host$portPart${info.rawPath}$query"
     }
 }

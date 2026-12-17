@@ -148,8 +148,12 @@ class WebServerManager(
             enabled = live.enabled,
             running = running,
             state = state,
-            host = run.host,
-            port = run.port,
+            localEnabled = run.localListener.enabled,
+            localHost = run.localListener.host,
+            localPort = run.localListener.port,
+            publicEnabled = run.publicListener.enabled,
+            host = run.publicListener.host,
+            port = run.publicListener.port,
             scheme = listenerScheme,
             sslEnabled = run.ssl.enabled,
             sslMode = run.ssl.mode,
@@ -249,6 +253,7 @@ class WebServerManager(
             val environment = applicationEnvironment {
                 log = LoggerFactory.getLogger("CobblemonPaper-Web")
             }
+            val secure = cfg.ssl.enabled && cfg.ssl.mode == "certificate"
             val engineConfig: NettyApplicationEngine.Configuration.() -> Unit = {
                 // Keep the original HTTP/1.1-only behavior of the embedded listener:
                 // Ktor Netty enables HTTP/2 by default, but the gateway and WebSocket
@@ -261,27 +266,31 @@ class WebServerManager(
                 shutdownGracePeriod = 1000L
                 shutdownTimeout = 4000L
                 val material = tlsMaterial
-                if (cfg.ssl.enabled && cfg.ssl.mode == "certificate" && material != null) {
-                    sslConnector(
-                        keyStore = material.keyStore,
-                        keyAlias = material.alias,
-                        keyStorePassword = { material.password.copyOf() },
-                        privateKeyPassword = { material.password.copyOf() }
-                    ) {
-                        port = cfg.port
-                        host = cfg.host
-                        enabledProtocols = cfg.ssl.protocols
-                    }
-                    if (cfg.ssl.redirectHttpToHttps) {
+                // Both listeners share this engine, gateway and website pipeline.
+                for (listener in listOf(cfg.localListener, cfg.publicListener)) {
+                    if (!listener.enabled) continue
+                    if (secure && material != null) {
+                        sslConnector(
+                            keyStore = material.keyStore,
+                            keyAlias = material.alias,
+                            keyStorePassword = { material.password.copyOf() },
+                            privateKeyPassword = { material.password.copyOf() }
+                        ) {
+                            port = listener.port
+                            host = listener.host
+                            enabledProtocols = cfg.ssl.protocols
+                        }
+                    } else {
                         connectors.add(EngineConnectorBuilder().apply {
-                            port = cfg.ssl.redirectPort
-                            host = cfg.host
+                            port = listener.port
+                            host = listener.host
                         })
                     }
-                } else {
+                }
+                if (secure && material != null && cfg.ssl.redirectHttpToHttps && cfg.publicListener.enabled) {
                     connectors.add(EngineConnectorBuilder().apply {
-                        port = cfg.port
-                        host = cfg.host
+                        port = cfg.ssl.redirectPort
+                        host = cfg.publicListener.host
                     })
                 }
             }
@@ -325,7 +334,9 @@ class WebServerManager(
             } catch (e: Throwable) {
                 try { newServer.stop(500, 1500) } catch (_: Throwable) {}
                 server = null
-                throw IllegalStateException("The embedded listener could not start on ${cfg.host}:${cfg.port}: ${e.message}", e)
+                throw IllegalStateException(
+                    "The embedded listeners could not start (${listenerSummary(cfg)}): ${e.message}", e
+                )
             }
             try {
                 proxy.start()
@@ -337,9 +348,10 @@ class WebServerManager(
             runningConfig = cfg
             state = "running"
             lastError = null
+            val listenerText = listenerSummary(cfg)
             log.info(
                 LogCategory.WEB,
-                "Embedded web server listening on ${if (cfg.ssl.enabled && cfg.ssl.mode == "certificate") "https" else "http"}://${cfg.host}:${cfg.port} " +
+                "Embedded web server listening on $listenerText " +
                     "(mode=${status().listenerMode}, watcher=true, documentRoot=${fileManager.rootPath})"
             )
             if (cfg.domain.enabled) {
@@ -349,18 +361,15 @@ class WebServerManager(
             }
             log.info(
                 LogCategory.WEB,
-                "External access is not created automatically: configure DNS and a hosting-provider port mapping/NAT " +
-                    "(or a trusted reverse proxy) to publish this listener."
+                "External access is not created automatically: use web.public.host 0.0.0.0 in a container/NAT environment " +
+                    "(or an assigned interface address) and configure DNS + port mapping/NAT or a trusted reverse proxy."
             )
             try {
                 phpManager.start(cfg)
             } catch (e: Throwable) {
                 log.error(LogCategory.PHP, "PHP runtime failed to start: ${e.message}. Static hosting remains available.", e)
             }
-            return@withLock ControlResult(
-                true,
-                "Web server started on ${if (cfg.ssl.enabled && cfg.ssl.mode == "certificate") "https" else "http"}://${cfg.host}:${cfg.port}"
-            )
+            return@withLock ControlResult(true, "Web server started on $listenerText")
         } catch (e: Throwable) {
             val message = log.sanitize(e.message ?: e.javaClass.simpleName).take(400)
             lastError = message
@@ -435,15 +444,33 @@ class WebServerManager(
     // ------------------------------------------------------------ helpers
 
     private fun preflightBind(cfg: WebConfig): String? {
-        bindProbe(cfg.host, cfg.port)?.let {
-            return "Cannot bind ${cfg.host}:${cfg.port}: $it"
+        for ((label, listener) in listOf("local" to cfg.localListener, "public" to cfg.publicListener)) {
+            if (!listener.enabled) continue
+            bindProbe(listener.host, listener.port)?.let {
+                return "Cannot bind $label listener ${listener.host}:${listener.port}: $it"
+            }
         }
-        if (cfg.ssl.enabled && cfg.ssl.mode == "certificate" && cfg.ssl.redirectHttpToHttps) {
-            bindProbe(cfg.host, cfg.ssl.redirectPort)?.let {
-                return "Cannot bind HTTP redirect port ${cfg.host}:${cfg.ssl.redirectPort}: $it"
+        if (cfg.ssl.enabled && cfg.ssl.mode == "certificate" && cfg.ssl.redirectHttpToHttps && cfg.publicListener.enabled) {
+            bindProbe(cfg.publicListener.host, cfg.ssl.redirectPort)?.let {
+                return "Cannot bind HTTP redirect port ${cfg.publicListener.host}:${cfg.ssl.redirectPort}: $it"
             }
         }
         return null
+    }
+
+    private fun listenerSummary(cfg: WebConfig): String {
+        val scheme = if (cfg.ssl.enabled && cfg.ssl.mode == "certificate") "https" else "http"
+        val listeners = ArrayList<String>()
+        if (cfg.localListener.enabled) {
+            listeners += "local $scheme://${cfg.localListener.host}:${cfg.localListener.port}"
+        }
+        if (cfg.publicListener.enabled) {
+            listeners += "public $scheme://${cfg.publicListener.host}:${cfg.publicListener.port}"
+        }
+        if (cfg.ssl.enabled && cfg.ssl.mode == "certificate" && cfg.ssl.redirectHttpToHttps && cfg.publicListener.enabled) {
+            listeners += "HTTP redirect http://${cfg.publicListener.host}:${cfg.ssl.redirectPort}"
+        }
+        return if (listeners.isEmpty()) "no listeners" else listeners.joinToString(", ")
     }
 
     private fun bindProbe(host: String, port: Int): String? = try {

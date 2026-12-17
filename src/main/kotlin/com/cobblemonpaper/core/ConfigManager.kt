@@ -112,6 +112,9 @@ class ConfigManager(
             if (name == "web.yml" && existingVersion < 3) {
                 removeLegacyWebKeys(yaml)
             }
+            if (name == "web.yml" && existingVersion < 4) {
+                migrateLegacyWebListeners(yaml)
+            }
             yaml.set("config-version", defaultVersion)
             migrationNotes += "$name migrated from config-version $existingVersion to $defaultVersion (user values preserved)"
             migrated = true
@@ -122,6 +125,23 @@ class ConfigManager(
             saveAtomic(file, yaml)
         }
         return LoadedFile(yaml = yaml, warnings = warnings, migrationNotes = migrationNotes)
+    }
+
+    /**
+     * Moves the pre-4 single-listener web.host/web.port values to the public
+     * listener. The local listener keeps its safe 127.0.0.1 defaults.
+     */
+    private fun migrateLegacyWebListeners(yaml: YamlConfiguration) {
+        if (yaml.contains("web.host")) {
+            val legacyHost = yaml.getString("web.host")?.trim()
+            if (!legacyHost.isNullOrEmpty()) yaml.set("web.public.host", legacyHost)
+            yaml.set("web.host", null)
+        }
+        if (yaml.contains("web.port")) {
+            val legacyPort = yaml.get("web.port")
+            if (legacyPort != null) yaml.set("web.public.port", legacyPort)
+            yaml.set("web.port", null)
+        }
     }
 
     /** Drops settings that belonged to the removed web panel/API/commands. */
@@ -216,10 +236,10 @@ class ConfigManager(
 
     companion object {
         fun fallbackDisabledWebConfig(): WebConfig = WebConfig(
-            configVersion = 3,
+            configVersion = 4,
             enabled = false,
-            host = "127.0.0.1",
-            port = 8080,
+            localListener = com.cobblemonpaper.web.ListenerConfig(true, "127.0.0.1", 8081),
+            publicListener = com.cobblemonpaper.web.ListenerConfig(true, "0.0.0.0", 8080),
             domain = com.cobblemonpaper.web.DomainConfig(
                 enabled = false, hostname = "example.com", canonicalUrl = "",
                 allowedHosts = emptyList(), redirectToCanonical = false, allowLocalhost = true

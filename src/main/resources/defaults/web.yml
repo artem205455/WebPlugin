@@ -1,13 +1,26 @@
 # Cobblemon Paper Port – embedded web hosting
 # All values are live parameters; secrets are never stored in this file.
-config-version: 3
+config-version: 4
 
 web:
   enabled: true
-  # Bind address for the embedded listener. Use 0.0.0.0 in a container.
-  host: "0.0.0.0"
-  # Port assigned by the hosting provider inside the container.
-  port: 8080
+
+  # Local listener (loopback by default). Both listeners serve the same site,
+  # static files, PHP and reverse proxy routes.
+  # Access: http://127.0.0.1:8081 or https://127.0.0.1:8081 (depending on web.ssl).
+  local:
+    enabled: true
+    host: "127.0.0.1"
+    port: 8081
+
+  # Public listener. In a container/NAT environment the public IP is usually
+  # not assigned to an interface: bind 0.0.0.0 (or the container interface)
+  # and publish the port through the hosting provider/NAT/reverse proxy.
+  # Access: http://<host>:8080 or https://<host>:8080 (depending on web.ssl).
+  public:
+    enabled: true
+    host: "0.0.0.0"
+    port: 8080
 
   domain:
     enabled: false
@@ -30,7 +43,7 @@ web:
     auto-detect: true
     certificate: "tls/fullchain.pem"
     private-key: "tls/privkey.pem"
-    # Optional second HTTP listener that redirects to HTTPS.
+    # Optional HTTP listener on web.public.host that redirects to HTTPS.
     redirect-http-to-https: false
     redirect-port: 80
     # TLS protocol versions passed to the engine (TLS 1.2 and 1.3 only).

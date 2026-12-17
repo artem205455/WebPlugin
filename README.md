@@ -12,7 +12,7 @@
 
 1. Paper загружает плагин и вызывает `onEnable()`.
 2. В отдельном фоновом потоке создаётся структура `plugins/CobblemonPaper/`, читаются `config.yml` и `web.yml`, проверяется TLS-пара из `tls/`.
-3. Запускается встроенный HTTP/HTTPS-слушатель (Ktor Netty), PHP Runtime (если включён), watcher папки `web/` и reverse proxy (если включён).
+3. Запускается встроенный HTTP/HTTPS-сервер с двумя слушателями (Ktor Netty): локальным (`web.local`, по умолчанию `127.0.0.1:8081`) и публичным (`web.public`, по умолчанию `0.0.0.0:8080`), PHP Runtime (если включён), watcher папки `web/` и reverse proxy (если включён). Оба слушателя обслуживают один и тот же сайт, статику, PHP и reverse proxy.
 4. Файлы сайта в `web/` можно менять на диске — изменения отдаются со следующего запроса, без перезапуска Paper.
 5. Изменения `web.yml` и файлов в `tls/` применяются при следующем запуске Paper (команд для перезагрузки нет).
 6. При выключении Paper (`onDisable()`) веб-сервер, PHP, watcher, HTTP-клиент и фоновые потоки останавливаются; плагин ждёт завершения до 10 секунд.
@@ -53,11 +53,17 @@ plugins/CobblemonPaper/
 Все параметры веб-сервера находятся в `web.yml` и читаются при запуске Paper:
 
 ```yaml
-config-version: 3
+config-version: 4
 web:
   enabled: true
-  host: "0.0.0.0"        # адрес привязки; 0.0.0.0 для контейнера
-  port: 8080             # внутренний порт контейнера/сервера
+  local:
+    enabled: true
+    host: "127.0.0.1"       # локальный listener, по умолчанию только loopback
+    port: 8081              # отдельный порт; http://127.0.0.1:8081 или https://127.0.0.1:8081
+  public:
+    enabled: true
+    host: "0.0.0.0"         # публичный listener; 0.0.0.0 для контейнера/NAT
+    port: 8080              # отдельный порт; http://<host>:8080 или https://<host>:8080
   domain:
     enabled: true
     hostname: "example.com"
@@ -72,7 +78,7 @@ web:
     certificate: "tls/fullchain.pem"
     private-key: "tls/privkey.pem"
     redirect-http-to-https: true
-    redirect-port: 80
+    redirect-port: 80     # HTTP-редирект на web.public.host
     protocols: ["TLSv1.3", "TLSv1.2"]
   reverse-proxy:
     trust-forwarded-headers: false
@@ -118,17 +124,22 @@ server:
 
 При миграции `web.yml` с `config-version` 1–2 на 3 удаляются ключи, принадлежавшие удалённым панели/API: `web.security.authentication`, `web.security.username`, `web.security.session-timeout`, `web.security.csrf-protection`, `web.security.login-attempts`, `web.security.login-window-seconds`, `web.security.login-lockout-seconds` и вся секция `web.api`. Остальные пользовательские значения сохраняются.
 
+При миграции `web.yml` с `config-version` 1–3 на 4 старые ключи `web.host` и `web.port` переносятся в `web.public.host` и `web.public.port` (значения пользователя сохраняются), после чего старые ключи удаляются; `web.local` получает безопасные значения по умолчанию `127.0.0.1:8081`. Если `web.public.host`/`web.public.port` не заданы в новом файле, парсер также использует старые `web.host`/`web.port` как fallback. Публичный и локальный порты должны различаться, если оба слушателя включены; `web.ssl.redirect-port` должен отличаться от их портов.
+
 Если `web.domain.enabled: true` и `web.domain.redirect-to-canonical: true`, обязательно задайте `web.domain.canonical-url` (валидный `http://` или `https://` URL без пути и без логина/пароля). Без него парсер `web.yml` сообщит об ошибке; сервер не будет запущен с неоднозначными редиректами.
 
 После изменения `web.yml` перезапустите Paper. Если `web.yml` некорректен, веб-сервер не запускается и ошибка пишется в `logs/web.log` и `logs/plugin.log`.
 
 ### Порты, домен и внешняя доступность
 
-Плагин **не создаёт DNS-записи и не делает NAT/проброс портов**. Он только слушает заданный `host:port`.
+Плагин **не создаёт DNS-записи и не делает NAT/проброс портов**. Он слушает заданные `web.local.host:port` и `web.public.host:port`.
 
-* **Режим A — прямой HTTPS.** Если контейнеру разрешено слушать публичный порт 443, укажите `port: 443`, `ssl.enabled: true`, `ssl.mode: certificate` и PEM-файлы. Внешний DNS должен указывать на адрес контейнера.
-* **Режим B — проброс порта хостингом.** Например, провайдер отдаёт внешний `443/TCP` и маппит его на внутренний `8080`. Укажите `host: "0.0.0.0"`, `port: 8080`, включите `ssl.enabled: true` (HTTPS терминируется встроенным сервером на 8080) и задайте `canonical-url: "https://example.com"`. Тогда редиректы будут без `:8080`.
-* **Режим C — внешний reverse proxy.** Укажите `ssl.enabled: true`, `ssl.mode: "reverse-proxy"`, `reverse-proxy.trust-forwarded-headers: true` и перечислите **только** адреса своего прокси в `trusted-proxies` (IP/CIDR). Встроенный слушатель в этом режиме говорит по HTTP. Заголовки `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `Forwarded` принимаются только от перечисленных доверенных адресов; от остальных клиентов они игнорируются.
+* **Два слушателя одновременно.** `web.local` (по умолчанию `127.0.0.1:8081`) — только локальный loopback-доступ: `http://127.0.0.1:8081` или `https://127.0.0.1:8081` (в зависимости от `web.ssl`). `web.public` (по умолчанию `0.0.0.0:8080`) — публичный доступ. Оба слушателя одного движка Ktor Netty, работают одновременно и используют один `WebGateway`, статику, PHP, reverse proxy и watcher; фильтры Path Traversal, Host/домен и TLS применяются к обоим.
+* **NAT и публичный IP.** В контейнере/хостинге публичный IP обычно не назначен сетевому интерфейсу. Указывайте в `web.public.host` подходящий bind address, например `"0.0.0.0"` (или адрес интерфейса контейнера), и публикуйте порт через проброс портов/NAT/reverse proxy; не пытайтесь bind-иться к недоступному публичному IP. Если контейнеру разрешено слушать публичный порт напрямую, можно указать `web.public.port: 443`.
+* **Внешний HTTPS через web.public.** При `ssl.enabled: true`, `ssl.mode: certificate` оба слушателя говорят по HTTPS с одним PEM-сертификатом/ключом из `tls/`; включите `canonical-url` (например, `https://example.com`), чтобы редиректы не содержали внутренний порт.
+* **Внешний reverse proxy.** Укажите `ssl.enabled: true`, `ssl.mode: "reverse-proxy"`, `reverse-proxy.trust-forwarded-headers: true` и перечислите **только** адреса своего прокси в `trusted-proxies` (IP/CIDR). Встроенные слушатели в этом режиме говорят по HTTP. Заголовки `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `Forwarded` принимаются только от перечисленных доверенных адресов; от остальных клиентов они игнорируются.
+* **Локальный доступ с доменом.** Если `web.domain.enabled: true` и `web.domain.redirect-to-canonical: true`, loopback-запрос на локальный listener с `Host: 127.0.0.1`/`localhost`/`[::1]` не редиректится на публичный canonical URL, пока `web.domain.allow-localhost: true` (по умолчанию); `Host` при этом всё равно проверяется, и чужой `Host` получает `421`. Остальные запросы на локальный listener подчиняются обычным правилам canonical-редиректа.
+* **Ошибка запуска одного listener-а.** Все включённые адреса проверяются preflight-ом и реальным bind-ом; если один не может открыться, это пишется в `logs/web.log` и `logs/plugin.log`, уже открытые сокеты/ресурсы останавливаются и освобождаются (утечки второго listener-а нет), общий статус — `error`. Изменения `web.local.*`/`web.public.*` применяются после перезапуска Paper.
 
 > SVCB/HTTPS DNS-записи не пересылают TCP-трафик и не заменяют реальное прослушивание порта или reverse proxy. Это только DNS-подсказка клиентам. Плагин не заявляет, что `https://домен` доступен снаружи только потому, что локальный сокет слушает.
 
@@ -140,7 +151,7 @@ server:
 * Проверяются срок действия (`notBefore`/`notAfter`), соответствие приватного ключа сертификату и подпись цепочки по issuer; при ошибке HTTPS сообщает ошибку и **не запускается**, без молчаливого отката на HTTP.
 * Для TLS используются протоколы из `web.ssl.protocols` (`TLSv1.2`, `TLSv1.3`).
 * Прямой HTTPS обслуживается серверным движком Ktor Netty (`ktor-server-netty`): серверный CIO в Ktor 3.3.3 не поддерживает HTTPS-коннекторы и завершается с ошибкой. `io.netty` включается в shadow-JAR и relocate-ится в `com.cobblemonpaper.shaded.netty`, чтобы не конфликтовать с Netty, который уже есть в Paper. HTTP/2 у Netty явно отключён (`enableHttp2 = false`), чтобы сохранить HTTP/1.1-семантику `Host`/`Upgrade` для доменной валидации и WebSocket.
-* При `redirect-http-to-https: true` открывается дополнительный HTTP-порт `redirect-port`, который отвечает постоянным редиректом на HTTPS. Если `canonical-url` настроен, редирект использует его (корректно при пробросе 443 → 8080).
+* При `redirect-http-to-https: true` открывается дополнительный HTTP-порт `redirect-port` на `web.public.host`, который отвечает постоянным редиректом на HTTPS. Если `canonical-url` настроен, редирект использует его (корректно при пробросе 443 → 8080). Локальный listener в режиме `certificate` сам говорит по HTTPS на `web.local.port`.
 * Пути `certificate` и `private-key` относительны `plugins/CobblemonPaper/` (или абсолютные).
 * Сертификаты и ключи перечитываются и проверяются при запуске Paper. Чтобы применить обновлённый сертификат или изменённый `web.yml`, перезапустите Paper; команд перезагрузки больше нет.
 * Плагин не удаляет и не перезаписывает существующие файлы в `tls/`; при обновлении плагина создаётся только отсутствующая структура каталогов. Каталог `tls/` не обслуживается ни статикой, ни PHP, ни файлами сайта.

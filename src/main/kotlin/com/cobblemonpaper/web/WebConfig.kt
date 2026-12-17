@@ -5,6 +5,12 @@ import java.net.URI
 
 class WebConfigException(message: String) : RuntimeException(message)
 
+data class ListenerConfig(
+    val enabled: Boolean,
+    val host: String,
+    val port: Int
+)
+
 data class DomainConfig(
     val enabled: Boolean,
     val hostname: String,
@@ -81,8 +87,8 @@ data class StaticFilesConfig(
 data class WebConfig(
     val configVersion: Int,
     val enabled: Boolean,
-    val host: String,
-    val port: Int,
+    val localListener: ListenerConfig,
+    val publicListener: ListenerConfig,
     val domain: DomainConfig,
     val ssl: SslConfig,
     val reverseProxy: ReverseProxyConfig,
@@ -92,7 +98,11 @@ data class WebConfig(
     val staticFiles: StaticFilesConfig,
     val workerThreads: Int,
     val requestTimeoutSeconds: Long
-)
+) {
+    /** Backward-compatible aliases for the public listener. */
+    val host: String get() = publicListener.host
+    val port: Int get() = publicListener.port
+}
 
 object WebConfigParser {
     private val hostnameRegex = Regex("^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$")
@@ -112,10 +122,36 @@ object WebConfigParser {
         val server = yaml.getConfigurationSection("server")
 
         val enabled = root.getBoolean("enabled", true)
-        val host = (root.getString("host", "0.0.0.0") ?: "0.0.0.0").trim()
-        if (!hostRegex.matches(host)) throw WebConfigException("web.host '$host' is not a valid bind address")
-        val port = root.getInt("port", 8080)
-        if (port !in 1..65535) throw WebConfigException("web.port must be between 1 and 65535")
+        val localSection = root.getConfigurationSection("local")
+        val publicSection = root.getConfigurationSection("public")
+
+        val localEnabled = localSection?.getBoolean("enabled", true) ?: true
+        val localHost = (localSection?.getString("host", "127.0.0.1") ?: "127.0.0.1").trim()
+        if (!hostRegex.matches(localHost)) throw WebConfigException("web.local.host '$localHost' is not a valid bind address")
+        val localPort = localSection?.getInt("port", 8081) ?: 8081
+        if (localPort !in 1..65535) throw WebConfigException("web.local.port must be between 1 and 65535")
+
+        val publicEnabled = publicSection?.getBoolean("enabled", true) ?: true
+        val publicHostRaw = when {
+            publicSection?.contains("host") == true -> publicSection.getString("host", "0.0.0.0") ?: "0.0.0.0"
+            root.contains("host") -> root.getString("host", "0.0.0.0") ?: "0.0.0.0"
+            else -> "0.0.0.0"
+        }
+        val publicHost = publicHostRaw.trim()
+        if (!hostRegex.matches(publicHost)) throw WebConfigException("web.public.host '$publicHost' is not a valid bind address")
+        val publicPort = when {
+            publicSection?.contains("port") == true -> publicSection.getInt("port", 8080)
+            root.contains("port") -> root.getInt("port", 8080)
+            else -> 8080
+        }
+        if (publicPort !in 1..65535) throw WebConfigException("web.public.port must be between 1 and 65535")
+
+        if (enabled && !localEnabled && !publicEnabled) {
+            throw WebConfigException("web.local.enabled and web.public.enabled cannot both be false while web.enabled is true")
+        }
+        if (localEnabled && publicEnabled && localPort == publicPort) {
+            throw WebConfigException("web.local.port and web.public.port must differ when both listeners are enabled")
+        }
 
         val domainEnabled = domain?.getBoolean("enabled", false) ?: false
         val hostname = (domain?.getString("hostname", "example.com") ?: "").trim().lowercase()
@@ -162,8 +198,11 @@ object WebConfigParser {
         if (redirectHttp && (!sslEnabled || sslMode != "certificate")) {
             throw WebConfigException("web.ssl.redirect-http-to-https requires ssl.enabled with mode 'certificate'")
         }
-        if (redirectHttp && redirectPort == port) {
-            throw WebConfigException("web.ssl.redirect-port must differ from web.port")
+        if (redirectHttp && publicEnabled && redirectPort == publicPort) {
+            throw WebConfigException("web.ssl.redirect-port must differ from web.public.port")
+        }
+        if (redirectHttp && localEnabled && redirectPort == localPort) {
+            throw WebConfigException("web.ssl.redirect-port must differ from web.local.port")
         }
 
         val routes = mutableListOf<ProxyRouteConfig>()
@@ -213,8 +252,8 @@ object WebConfigParser {
         return WebConfig(
             configVersion = yaml.getInt("config-version", 1),
             enabled = enabled,
-            host = host,
-            port = port,
+            localListener = ListenerConfig(localEnabled, localHost, localPort),
+            publicListener = ListenerConfig(publicEnabled, publicHost, publicPort),
             domain = DomainConfig(
                 enabled = domainEnabled,
                 hostname = hostname,

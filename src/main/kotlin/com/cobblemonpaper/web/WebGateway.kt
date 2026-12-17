@@ -4,7 +4,7 @@ import com.cobblemonpaper.core.LogCategory
 import com.cobblemonpaper.core.LogManager
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
-import io.ktor.server.request.contentLength
+import io.ktor.server.request.*
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.close
@@ -30,8 +30,13 @@ class WebGateway(
 ) {
     private val rateLimiter = RequestRateLimiter()
 
+    /** Both listeners share one gateway; the local connector is identified by its distinct port. */
+    private fun isLocalListener(call: ApplicationCall, cfg: WebConfig): Boolean =
+        cfg.localListener.enabled && call.request.local.serverPort == cfg.localListener.port
+
     suspend fun handle(call: ApplicationCall) {
         val cfg = configProvider()
+        val localListener = isLocalListener(call, cfg)
         val info = ProxyHeaders.extract(call, cfg.reverseProxy, trustedProxiesProvider())
         try {
             val segments = info.decodedPath.split('/')
@@ -61,7 +66,7 @@ class WebGateway(
                 WebResponses.error(call, WebResponses.httpStatus(413), "Payload too large", "Request body exceeds the configured limit", fileManager)
                 return
             }
-            when (val hostDecision = domainManager.evaluate(info)) {
+            when (val hostDecision = domainManager.evaluate(info, localListener)) {
                 is HostDecision.Reject -> {
                     WebResponses.error(call, WebResponses.httpStatus(hostDecision.status), "Misdirected request", hostDecision.message, fileManager)
                     return
@@ -121,6 +126,7 @@ class WebGateway(
 
     suspend fun handleWebSocket(session: DefaultWebSocketServerSession, call: ApplicationCall) {
         val cfg = configProvider()
+        val localListener = isLocalListener(call, cfg)
         val info = ProxyHeaders.extract(call, cfg.reverseProxy, trustedProxiesProvider())
         try {
             val segments = info.decodedPath.split('/')
@@ -142,7 +148,7 @@ class WebGateway(
                 session.close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Rate limit exceeded"))
                 return
             }
-            when (val hostDecision = domainManager.evaluate(info)) {
+            when (val hostDecision = domainManager.evaluate(info, localListener)) {
                 is HostDecision.Reject -> {
                     session.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, hostDecision.message.take(100)))
                     return

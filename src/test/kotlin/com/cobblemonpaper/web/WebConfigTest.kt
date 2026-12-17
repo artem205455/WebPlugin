@@ -18,10 +18,14 @@ class WebConfigTest {
     @Test
     fun `bundled defaults parse`() {
         val config = WebConfigParser.parse(defaults())
-        assertEquals(3, config.configVersion)
+        assertEquals(4, config.configVersion)
         assertTrue(config.enabled)
-        assertEquals("0.0.0.0", config.host)
-        assertEquals(8080, config.port)
+        assertTrue(config.localListener.enabled)
+        assertEquals("127.0.0.1", config.localListener.host)
+        assertEquals(8081, config.localListener.port)
+        assertTrue(config.publicListener.enabled)
+        assertEquals("0.0.0.0", config.publicListener.host)
+        assertEquals(8080, config.publicListener.port)
         assertFalse(config.domain.enabled)
         assertFalse(config.ssl.enabled)
         assertFalse(config.proxy.enabled)
@@ -32,14 +36,38 @@ class WebConfigTest {
     }
 
     @Test
+    fun `old web config without listener sections stays compatible`() {
+        val yaml = defaults()
+        yaml.set("web.local", null)
+        yaml.set("web.public", null)
+        yaml.set("web.host", "192.168.1.10")
+        yaml.set("web.port", 9090)
+
+        val config = WebConfigParser.parse(yaml)
+        assertTrue(config.publicListener.enabled)
+        assertEquals("192.168.1.10", config.publicListener.host)
+        assertEquals(9090, config.publicListener.port)
+        assertTrue(config.localListener.enabled)
+        assertEquals("127.0.0.1", config.localListener.host)
+        assertEquals(8081, config.localListener.port)
+    }
+
+    @Test
     fun `invalid values are rejected`() {
         fun invalid(mutate: (YamlConfiguration) -> Unit) {
             val yaml = defaults()
             mutate(yaml)
             assertFailsWith<WebConfigException> { WebConfigParser.parse(yaml) }
         }
-        invalid { it.set("web.port", 0) }
-        invalid { it.set("web.host", "not a host") }
+        invalid { it.set("web.public.port", 0) }
+        invalid { it.set("web.public.host", "not a host") }
+        invalid { it.set("web.local.port", 0) }
+        invalid { it.set("web.local.host", "not a host") }
+        invalid { it.set("web.local.port", 8080) }
+        invalid {
+            it.set("web.local.enabled", false)
+            it.set("web.public.enabled", false)
+        }
         invalid {
             it.set("web.domain.enabled", true)
             it.set("web.domain.hostname", "bad host")
@@ -55,6 +83,11 @@ class WebConfigTest {
             it.set("web.ssl.enabled", true)
             it.set("web.ssl.redirect-http-to-https", true)
             it.set("web.ssl.redirect-port", 8080)
+        }
+        invalid {
+            it.set("web.ssl.enabled", true)
+            it.set("web.ssl.redirect-http-to-https", true)
+            it.set("web.ssl.redirect-port", 8081)
         }
         invalid {
             it.set("web.proxy.enabled", true)
@@ -77,6 +110,12 @@ class WebConfigTest {
     @Test
     fun `valid custom web configuration parses`() {
         val yaml = defaults()
+        yaml.set("web.local.enabled", true)
+        yaml.set("web.local.host", "127.0.0.1")
+        yaml.set("web.local.port", 8082)
+        yaml.set("web.public.enabled", true)
+        yaml.set("web.public.host", "0.0.0.0")
+        yaml.set("web.public.port", 8443)
         yaml.set("web.domain.enabled", true)
         yaml.set("web.domain.hostname", "example.com")
         yaml.set("web.domain.canonical-url", "https://example.com")
@@ -111,6 +150,12 @@ class WebConfigTest {
         yaml.set("web.security.rate-limit", 120)
 
         val config = WebConfigParser.parse(yaml)
+        assertTrue(config.localListener.enabled)
+        assertEquals("127.0.0.1", config.localListener.host)
+        assertEquals(8082, config.localListener.port)
+        assertTrue(config.publicListener.enabled)
+        assertEquals("0.0.0.0", config.publicListener.host)
+        assertEquals(8443, config.publicListener.port)
         assertTrue(config.ssl.enabled)
         assertEquals(8081, config.ssl.redirectPort)
         assertEquals(listOf("TLSv1.3", "TLSv1.2"), config.ssl.protocols)

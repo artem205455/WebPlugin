@@ -31,6 +31,10 @@ object WebResponses {
         status: HttpStatusCode,
         method: String
     ) {
+        if (status.value == 204 || status.value == 304) {
+            call.respond(status)
+            return
+        }
         if (method.equals("HEAD", true)) {
             val responseStatus = status
             val responseType = contentType
@@ -42,10 +46,6 @@ object WebResponses {
                 override fun bytes(): ByteArray = ByteArray(0)
             }
             call.respond(content)
-            return
-        }
-        if (status.value == 204 || status.value == 304) {
-            call.respond(status)
             return
         }
         call.respondBytes(bytes, contentType, status)

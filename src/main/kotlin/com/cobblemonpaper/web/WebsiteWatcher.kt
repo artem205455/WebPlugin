@@ -108,7 +108,10 @@ class WebsiteWatcher(
                     generationValue.incrementAndGet()
                     log.debug(LogCategory.WEB, "Website change detected; cache generation=${generationValue.get()}")
                 }
-                key.reset()
+                if (!key.reset()) {
+                    val watchable = key.watchable() as? Path
+                    if (watchable != null) watched.remove(watchable)
+                }
             }
         } catch (_: ClosedWatchServiceException) {
             // Shutdown.

@@ -138,6 +138,9 @@ class StaticContentHandler(
                     headers.append(HttpHeaders.ETag, meta.etag)
                     val bytes = try {
                         withContext(Dispatchers.IO) { readRange(path, range.first, length) }
+                    } catch (e: FileTooLargeException) {
+                        WebResponses.error(call, WebResponses.httpStatus(413), "File too large", "The requested range exceeds the static serving limit", fileManager)
+                        return
                     } catch (e: Exception) {
                         log.error(LogCategory.WEB, "Failed to read range from $effective: ${e.message}", e)
                         WebResponses.error(call, HttpStatusCode.InternalServerError, "Server error", "The file could not be served", fileManager)

@@ -35,6 +35,8 @@ class PluginContext(val plugin: CobblemonPaperPlugin) {
 
     @Volatile private var phpManagerInternal: PhpRuntimeManager? = null
     @Volatile private var webServerInternal: WebServerManager? = null
+    @Volatile private var stopping: Boolean = false
+    private val stateLock = Any()
 
     private val startupExecutor: java.util.concurrent.ThreadPoolExecutor = java.util.concurrent.ThreadPoolExecutor(
         1, 1, 60L, java.util.concurrent.TimeUnit.SECONDS,
@@ -51,6 +53,7 @@ class PluginContext(val plugin: CobblemonPaperPlugin) {
      * Paper main thread never performs filesystem or network operations.
      */
     fun enable() {
+        stopping = false
         try {
             startupExecutor.submit {
                 try {
@@ -60,12 +63,25 @@ class PluginContext(val plugin: CobblemonPaperPlugin) {
                     logs.debugEnabled = config.generalSettings.debug
                     val files = WebsiteFileManager(layout)
                     val php = PhpRuntimeManager(layout, logs)
-                    phpManagerInternal = php
                     val web = WebServerManager(
                         plugin, config, layout, logs, files, php
                     )
-                    webServerInternal = web
+                    val abort = synchronized(stateLock) {
+                        if (stopping) {
+                            true
+                        } else {
+                            phpManagerInternal = php
+                            webServerInternal = web
+                            false
+                        }
+                    }
+                    if (abort) {
+                        try { web.shutdownBlocking(4L) } catch (_: Throwable) {}
+                        try { php.stop() } catch (_: Throwable) {}
+                        return@submit
+                    }
                     web.startAsync { result ->
+                        if (stopping) return@startAsync
                         when {
                             result.ok -> logs.info(LogCategory.WEB, "Web server startup finished: ${result.message}")
                             !config.webConfig.enabled -> logs.info(LogCategory.WEB, "Web server is disabled in web.yml.")
@@ -74,24 +90,37 @@ class PluginContext(val plugin: CobblemonPaperPlugin) {
                     }
                 } catch (e: Throwable) {
                     val failure = e.message ?: e.javaClass.simpleName
-                    logger.log(java.util.logging.Level.SEVERE, "CobblemonPaper startup failed: $failure", e)
-                    cleanupAfterStartupFailure()
+                    if (!stopping) {
+                        logger.log(java.util.logging.Level.SEVERE, "CobblemonPaper startup failed: $failure", e)
+                        cleanupAfterStartupFailure()
+                    }
                 }
             }
         } catch (e: Throwable) {
             val failure = e.message ?: e.javaClass.simpleName
-            logger.log(java.util.logging.Level.SEVERE, "CobblemonPaper startup task was rejected: $failure", e)
+            if (!stopping) {
+                logger.log(java.util.logging.Level.SEVERE, "CobblemonPaper startup task was rejected: $failure", e)
+            }
         }
     }
 
     private fun cleanupAfterStartupFailure() {
-        try { webServerInternal?.shutdownBlocking(4L) } catch (_: Throwable) {}
-        try { phpManagerInternal?.stop() } catch (_: Throwable) {}
-        webServerInternal = null
-        phpManagerInternal = null
+        val web: WebServerManager?
+        val php: PhpRuntimeManager?
+        synchronized(stateLock) {
+            web = webServerInternal
+            php = phpManagerInternal
+            webServerInternal = null
+            phpManagerInternal = null
+        }
+        try { web?.shutdownBlocking(4L) } catch (_: Throwable) {}
+        if (web == null) {
+            try { php?.stop() } catch (_: Throwable) {}
+        }
     }
 
     fun disable() {
+        stopping = true
         try {
             startupExecutor.shutdown()
             try {
@@ -104,16 +133,21 @@ class PluginContext(val plugin: CobblemonPaperPlugin) {
             }
         } catch (_: Throwable) {
         }
-        val web = webServerInternal
+        val web: WebServerManager?
+        val php: PhpRuntimeManager?
+        synchronized(stateLock) {
+            web = webServerInternal
+            php = phpManagerInternal
+            webServerInternal = null
+            phpManagerInternal = null
+        }
         if (web != null) {
             val result = web.shutdownBlocking(10L)
             if (!result.ok) {
                 logger.warning("CobblemonPaper web shutdown: ${result.message}")
             }
         } else {
-            try { phpManagerInternal?.stop() } catch (_: Throwable) {}
+            try { php?.stop() } catch (_: Throwable) {}
         }
-        webServerInternal = null
-        phpManagerInternal = null
     }
 }

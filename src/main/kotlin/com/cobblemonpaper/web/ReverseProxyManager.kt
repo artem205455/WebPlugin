@@ -86,8 +86,11 @@ class ReverseProxyManager(
         if (!cfg.proxy.enabled) return null
         return cfg.proxy.routes
             .filter { it.host.equals(info.host, true) }
-            .filter { info.decodedPath == it.pathPrefix || info.decodedPath.startsWith(if (it.pathPrefix == "/") "/" else it.pathPrefix) }
-            .maxByOrNull { it.pathPrefix.length }
+            .filter { route ->
+                val prefix = route.pathPrefix.trimEnd('/').ifEmpty { "/" }
+                prefix == "/" || info.decodedPath == prefix || info.decodedPath.startsWith("$prefix/")
+            }
+            .maxByOrNull { it.pathPrefix.trimEnd('/').length }
     }
 
     fun targetPath(info: RequestInfo, route: ProxyRouteConfig): String {

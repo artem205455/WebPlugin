@@ -11,8 +11,9 @@ permissions:
 
 jobs:
   build:
-    name: Build, test and verify JAR
+    name: Build, test, verify JAR and run Paper integration
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,22 +26,36 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.14.3'
 
-      - name: Build, compile Kotlin and run all unit tests
-        run: gradle --no-daemon clean build
-
-      - name: Verify tests and final JAR
+      - name: Build with Gradle Wrapper and run all tests
         shell: bash
         run: |
           set -euo pipefail
-          jar="build/libs/CobblemonPaper-1.0.0.jar"
-          test -s "$jar"
+          chmod +x gradlew
+          ./gradlew clean build --no-daemon
+
+      - name: Verify tests and final Shadow JAR
+        shell: bash
+        run: |
+          set -euo pipefail
           test -d build/test-results/test
           grep -R -q "<testcase" build/test-results/test
           if grep -R -q -E "<(failure|error)" build/test-results/test; then
-            echo "Test result XML contains failures or errors"
+            echo "Test result XML contains failures or errors" >&2
             exit 1
           fi
-          echo "Verified tests and JAR: $jar ($(stat -c%s "$jar") bytes)"
+          bash scripts/verify-jar.sh
+
+      - name: Install PHP runtime for integration test
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-cgi
+          php-cgi -v || php -v
+
+      - name: Paper 1.21.11 HTTP/HTTPS/PHP/proxy/watcher integration test
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/integration-test.py

@@ -31,8 +31,11 @@ class LogManager(
     private val lock = ReentrantLock()
     private val maxBytes: Long = 5L * 1024L * 1024L
     private val maxBackups = 5
+    private val headerSecretPattern = Regex(
+        "(?i)\\b(authorization|proxy-authorization|cookie|set-cookie)\\s*[:=]\\s*[^\\r\\n]+"
+    )
     private val sanitizePattern = Regex(
-        "(?i)(password|passwd|pwd|token|secret|authorization|cookie|private[-_ ]?key|api[-_ ]?key)(\\s*[=:]\\s*)([^\\s,;]+)"
+        "(?i)(password|passwd|pwd|token|secret|private[-_ ]?key|api[-_ ]?key|access[-_ ]?token)(\\s*[=:]\\s*)([^\\s,;\\r\\n]+)"
     )
 
     init {
@@ -44,8 +47,8 @@ class LogManager(
     fun error(category: LogCategory, message: String, throwable: Throwable? = null) {
         write(category, "ERROR", message, throwable)
         if (category != LogCategory.ERRORS) write(LogCategory.ERRORS, "ERROR", "[$category] $message", throwable)
-        plugin.logger.severe("[$category] $message")
-        throwable?.let { plugin.logger.log(java.util.logging.Level.SEVERE, "[$category] $message", it) }
+        plugin.logger.severe("[$category] ${sanitize(message)}")
+        throwable?.let { plugin.logger.log(java.util.logging.Level.SEVERE, "[$category] ${sanitize(message)}", it) }
     }
     fun debug(category: LogCategory, message: String) {
         if (debugEnabled) write(category, "DEBUG", message, null)
@@ -103,7 +106,12 @@ class LogManager(
         }
     }
 
-    fun sanitize(text: String): String = sanitizePattern.replace(text, "$1$2***")
+    fun sanitize(text: String): String {
+        val withoutHeaders = headerSecretPattern.replace(text) { match ->
+            "${match.groupValues[1]}: ***"
+        }
+        return sanitizePattern.replace(withoutHeaders, "$1$2***")
+    }
 
     fun logFile(category: LogCategory): File = File(logsDir, category.fileName)
 }

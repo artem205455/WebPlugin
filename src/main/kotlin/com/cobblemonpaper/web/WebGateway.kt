@@ -123,7 +123,8 @@ class WebGateway(
         val cfg = configProvider()
         val info = ProxyHeaders.extract(call, cfg.reverseProxy, trustedProxiesProvider())
         try {
-            if (info.decodedPath.contains('\\') || info.decodedPath.split('/').any { it == ".." }) {
+            val segments = info.decodedPath.split('/')
+            if (info.decodedPath.contains('\\') || info.decodedPath.any { it.code < 0x20 } || segments.any { it == ".." }) {
                 log.security("Blocked WebSocket path traversal attempt '${log.sanitize(info.decodedPath)}' from ${log.sanitize(info.clientIp)}")
                 session.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Invalid path"))
                 return

@@ -296,7 +296,7 @@ bash scripts/verify-jar.sh
 python3 scripts/integration-test.py
 ```
 
-Он запускает Paper с собранным Shadow JAR, поднимает встроенный веб-сервер, проверяет статический сайт, MIME-типы, gzip/ETag/Range, HTTPS с PEM-сертификатом из `tls/`, PHP GET/POST через настоящий `php-cgi` FastCGI, валидацию домена и canonical HTTP→HTTPS редирект, reverse proxy, обновление файлов watcher-ом без перезапуска и корректную остановку веб-сервера, watcher и PHP при выключении Paper.
+Он запускает Paper с собранным Shadow JAR и проверяет одновременную работу локального (`127.0.0.1`) и публичного (`0.0.0.0`) слушателей: статический сайт и MIME-типы, gzip/ETag/Range/404, HTTPS с PEM-сертификатом из `tls/`, PHP GET/POST через настоящий `php-cgi` FastCGI, валидацию домена (`421` для чужого `Host`) и canonical HTTP→HTTPS редирект (`308`), reverse proxy, обновление файлов watcher-ом без перезапуска, параллельные запросы к обоим listener-ам и корректную остановку обоих listener-ов, watcher и PHP при выключении Paper. Вторая фаза запускает старый `web.yml` (`config-version: 3`, только `web.host`/`web.port`) по обычному HTTP: проверяется миграция в `config-version: 4` с переносом в `web.public.*`, значения по умолчанию `web.local` (`127.0.0.1:8081`) и работа обоих HTTP listener-ов.
 
 Зависимости: Paper API 1.21.11 (`compileOnly`), Ktor 3.3.3 (server Netty/WebSockets, client CIO/WebSockets), kotlinx-coroutines 1.10.2, BouncyCastle bcpkix-jdk18on 1.80, SLF4J 2.0.17.  
 Fabric/Forge/NeoForge/Cobblemon-зависимостей нет. MySQL/HikariCP, BCrypt и kotlinx-serialization не используются.
@@ -305,26 +305,33 @@ Fabric/Forge/NeoForge/Cobblemon-зависимостей нет. MySQL/HikariCP,
 
 Workflow `.github/workflows/build.yml` на JDK 21 (Temurin) использует Gradle Wrapper (`./gradlew clean build --no-daemon`), проверяет отсутствие падений в JUnit XML, проверяет Shadow JAR через `scripts/verify-jar.sh`, устанавливает `php-cli`/`php-cgi` и запускает `scripts/integration-test.py` на Paper 1.21.11 build 133. Артефакты CI не загружаются и не публикуются.
 
-Успешный запуск: https://github.com/artem205455/WebPlugin/actions/runs/50059969126 (job `154327880512`, коммит `20b6f47`). В нём подтверждены:
+Успешный запуск: https://github.com/artem205455/WebPlugin/actions/runs/50065990730 (job `154348742966`, коммит `0f25fbb`, длительность ~2m 17s, заключение `success`). В нём подтверждены:
 
-* сборка и unit-тесты (`PathSecurityTest`, `ProxyHeadersTest`, `WebConfigTest`) через Gradle Wrapper;
+* сборка и unit-тесты (`PathSecurityTest`, `ProxyHeadersTest`, `WebConfigTest`, включая значения по умолчанию локального и публичного listener-ов, совместимость со старым `web.yml` и отклонение некорректных/конфликтных портов);
 * итоговый Shadow JAR: класс плагина, `plugin.yml` без commands/permissions, дефолтные ресурсы, relocated Ktor/Netty/BouncyCastle, отсутствие Paper/Bukkit/Minecraft/Fabric/Forge/NeoForge и не reloca-нутых Ktor/Netty/BouncyCastle/SLF4J;
-* реальный запуск на Paper 1.21.11: статический HTML/CSS/JS/SVG/шрифты, gzip, Range/206, ETag/304, пользовательская 404;
-* HTTPS с сертификатом и ключом из `plugins/CobblemonPaper/tls/`;
-* PHP 8.5.4 (`cgi-fcgi`) через настоящий FastCGI: GET и POST (`PHP_OK:GET:4`, `PHP_POST:world:4`);
-* доменная валидация (421 для чужого Host), canonical HTTP→HTTPS редирект (308);
-* встроенный reverse proxy с host/path-prefix маршрутом и strip-prefix;
-* файловый watcher: изменение `web/index.html` отдаётся без перезапуска Paper;
-* корректная остановка listener-ов, watcher и PHP при выключении Paper.
+* реальный запуск на Paper 1.21.11 (HTTPS-фаза):
+  * одновременная работа локального listener-а `127.0.0.1:<port>` и публичного listener-а `0.0.0.0:<port>` с PEM-сертификатом и ключом из `plugins/CobblemonPaper/tls/`;
+  * статический HTML/CSS/JS/SVG/шрифты, MIME-типы, gzip, Range/206, ETag/304, пользовательская 404 на обоих listener-ах;
+  * PHP GET и POST через настоящий `php-cgi` FastCGI (`PHP_OK:GET:4`, `PHP_POST:world:4`) на обоих listener-ах;
+  * доменная валидация (`421` для чужого `Host`) на обоих listener-ах и canonical HTTP→HTTPS редирект (`308`) на публичном listener-е; локальный loopback-доступ не редиректится на canonical;
+  * встроенный reverse proxy с host/path-prefix маршрутом и strip-prefix на обоих listener-ах;
+  * файловый watcher: изменение `web/index.html` отдаётся на обоих listener-ах без перезапуска Paper;
+  * параллельные запросы (статика, PHP, reverse proxy) к обоим listener-ам одновременно;
+  * корректная остановка обоих listener-ов, watcher и PHP при выключении Paper;
+* реальный запуск на Paper 1.21.11 (HTTP-фаза со старым `web.yml`):
+  * миграция `config-version` 3 → 4: `web.host`/`web.port` перенесены в `web.public.host`/`web.public.port`, старые ключи удалены, добавлен `web.local` по умолчанию `127.0.0.1:8081`;
+  * одновременная работа локального `http://127.0.0.1:8081` и публичного `http://0.0.0.0:<port>` listener-ов, включая PHP GET и отклонение чужого `Host`;
+  * корректная остановка обоих HTTP listener-ов, watcher и PHP.
 
 ### Ограничения
 
-* Внешний DNS, NAT/проброс портов и TLS-терминация на стороне хостинга — вне контроля плагина; SVCB/HTTPS-записи не пересылают TCP.
+* Внешний DNS, NAT/проброс портов и TLS-терминация на стороне хостинга — вне контроля плагина; SVCB/HTTPS-записи не пересылают TCP. Публичный IP в NAT обычно не назначен интерфейсу: для публичного listener-а используйте `0.0.0.0` (или адрес интерфейса контейнера), а не недоступный внешний IP.
 * `https://домен` без порта работает только при соответствующем пробросе 443 → внутренний порт (с TLS на встроенном слушателе) или при внешнем reverse proxy. Настройте `canonical-url`, чтобы редиректы были корректными.
+* Оба слушателя используют один `web.ssl` (общий режим HTTP/HTTPS и PEM-пару); отдельного TLS-сертификата для локального и публичного listener-ов нет. `redirect-port` привязан к `web.public.host`. Если локальный listener включён, его порт должен отличаться от публичного (и от `redirect-port` при HTTP→HTTPS редиректе).
 * Изменения `web.yml`, `web.php.*`, `web.proxy.*` и файлов `tls/` применяются только после перезапуска Paper; команд перезагрузки нет. Изменения файлов сайта в `web/` применяются без перезапуска через watcher.
 * PHP требует установленного PHP Runtime; плагин не устанавливает пакеты и не запускает системные команды из HTTP-запросов. Fallback `php -S` — не production-решение; предпочтителен `php-cgi`.
 * Интеграционный тест проверяет HTTP reverse proxy; WebSocket-бридж и HTTPS-upstream в CI отдельно не запускались. PHP проверен GET/POST через `php-cgi` FastCGI; загрузки файлов (`$_FILES`) и PHP-сессии отдельным тестом не проверялись.
-* Автоопределение TLS-пары реализовано; в CI проверен основной путь с явными `tls/fullchain.pem` и `tls/privkey.pem`.
+* Автоопределение TLS-пары реализовано; в CI проверен основной путь с явными `tls/fullchain.pem` и `tls/privkey.pem`. В интеграционном тесте локальный и публичный listener-ы проверены в HTTPS-режиме и отдельной фазой в HTTP-режиме со старым `web.yml`; одновременная работа HTTP и HTTPS на разных listener-ах не предусмотрена (режим задаётся общим `web.ssl`).
 * Встроенный reverse proxy буферизует тело ответа до 64 МБ и тело запроса до `web.proxy.max-body-bytes`; потоковая передача больших ответов не реализована.
 * Встроенный reverse proxy не выполняет проверку TLS-сертификатов upstream по пользовательскому trust store (используется стандартный JVM trust store).
 * Приватные ключи TLS должны быть нешифрованными PEM; путь по умолчанию — `plugins/CobblemonPaper/tls/privkey.pem`, при автообнаружении ищутся пары `fullchain*`/`cert*`/`chain*` + `privkey*`/`key*`/`private*`. Сертификаты с истёкшим сроком или неверной цепочкой отклоняются с ошибкой.
@@ -338,6 +345,7 @@ Workflow `.github/workflows/build.yml` на JDK 21 (Temurin) используе�
 * `messages.yml` и `permissions.yml` в `plugins/CobblemonPaper/` больше не создаются и не читаются; существующие файлы можно удалить вручную.
 * `data/auth.yml` и `data/initial-admin.txt` больше не используются; их можно удалить вручную.
 * Устаревшие ключи `web.yml` удаляются автоматически при миграции `config-version` 2 → 3 (см. выше).
+* При миграции `web.yml` с `config-version` 3 на 4 `web.host`/`web.port` переносятся в `web.public.host`/`web.public.port` и удаляются; добавляется локальный listener `web.local` (`127.0.0.1:8081`). Старые значения пользователя (`host`/`port`) сохраняются за публичным listener-ом.
 * Стандартное значение `web.domain.hostname` изменено на `example.com`; существующее значение пользователя сохраняется.
 
 

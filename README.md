@@ -269,35 +269,51 @@ web:
 
 ## Сборка и проверка
 
-Требования: JDK 21, Gradle 8.11+ (рекомендуется 8.14.3). Wrapper в репозитории не приложен; можно использовать установленный Gradle или workflow `.github/workflows/build.yml` (GitHub Actions, JDK 21, Gradle 8.14.3).
+Требования: JDK 21, PHP 8.x с `php-cgi` (для PHP-хостинга и интеграционного теста), Gradle Wrapper 8.14.3 уже включён в репозиторий (`gradlew`, `gradlew.bat`, `gradle/wrapper/`).
 
 ```bash
-gradle clean test shadowJar
+chmod +x gradlew
+./gradlew clean build --no-daemon
+# unit-тесты JUnit 5: PathSecurityTest, ProxyHeadersTest, WebConfigTest
 # результат: build/libs/CobblemonPaper-1.0.0.jar
+bash scripts/verify-jar.sh
 ```
+
+Полный end-to-end тест на реальном Paper 1.21.11 (нужны JDK 21, `curl`, `openssl`, `php-cgi` и интернет для загрузки Paper в `/tmp`):
+
+```bash
+python3 scripts/integration-test.py
+```
+
+Он запускает Paper с собранным Shadow JAR, поднимает встроенный веб-сервер, проверяет статический сайт, MIME-типы, gzip/ETag/Range, HTTPS с PEM-сертификатом из `tls/`, PHP GET/POST через настоящий `php-cgi` FastCGI, валидацию домена и canonical HTTP→HTTPS редирект, reverse proxy, обновление файлов watcher-ом без перезапуска и корректную остановку веб-сервера, watcher и PHP при выключении Paper.
 
 Зависимости: Paper API 1.21.11 (`compileOnly`), Ktor 3.3.3 (server Netty/WebSockets, client CIO/WebSockets), kotlinx-coroutines 1.10.2, BouncyCastle bcpkix-jdk18on 1.80, SLF4J 2.0.17.  
 Fabric/Forge/NeoForge/Cobblemon-зависимостей нет. MySQL/HikariCP, BCrypt и kotlinx-serialization не используются.
 
-### Что проверено статически в этой среде
+### Проверка в CI
 
-В среде выполнения задачи нет shell/Gradle, а по условию **запуск Gradle build/компиляции/JAR запрещён**, поэтому:
+Workflow `.github/workflows/build.yml` на JDK 21 (Temurin) использует Gradle Wrapper (`./gradlew clean build --no-daemon`), проверяет отсутствие падений в JUnit XML, проверяет Shadow JAR через `scripts/verify-jar.sh`, устанавливает `php-cli`/`php-cgi` и запускает `scripts/integration-test.py` на Paper 1.21.11 build 133. Артефакты CI не загружаются и не публикуются.
 
-* выполнен статический аудит исходников: удалены команды, permissions, tab completion, `messages.yml`, `Messages`, `SchedulerBridge`, веб-панель, login/auth, REST API, пользователи/сессии/CSRF, управление игроками и статистика; проверены ссылки на удалённые типы;
-* проверено, что обработчики HTTP-запросов не используют игровые API, игроков, миры, TPS/MSPT, Bukkit-планировщик или команды;
-* сверка с исходниками Ktor 3.3.3: серверный CIO не поддерживает HTTPS-коннекторы (`UnsupportedOperationException`), поэтому серверный движок — Ktor Netty, а `io.netty` добавлен в shadow-relocation;
-* проверены конфигурации по умолчанию: YAML-структура, ключи, значения, соответствие парсеру `WebConfigParser` и миграции `config-version` 2 → 3;
-* проверены статические файлы сайта: локальный Bootstrap 5 (`bootstrap.min.css`, `bootstrap.bundle.min.js`), CDN не используется, скрипты вынесены в файлы, панель/API/login отсутствуют;
-* проверены `plugin.yml` и ресурсы: команды и permissions удалены, остались только метаданные плагина;
-* unit-тесты `PathSecurityTest`, `ProxyHeadersTest` (JUnit 5) подготовлены, но **не запускались**;
-* сборка JAR и запуск на Paper **не выполнялись**; это нужно сделать командой выше или через GitHub Actions.
+Успешный запуск: https://github.com/artem205455/WebPlugin/actions/runs/50059969126 (job `154327880512`, коммит `20b6f47`). В нём подтверждены:
+
+* сборка и unit-тесты (`PathSecurityTest`, `ProxyHeadersTest`, `WebConfigTest`) через Gradle Wrapper;
+* итоговый Shadow JAR: класс плагина, `plugin.yml` без commands/permissions, дефолтные ресурсы, relocated Ktor/Netty/BouncyCastle, отсутствие Paper/Bukkit/Minecraft/Fabric/Forge/NeoForge и не reloca-нутых Ktor/Netty/BouncyCastle/SLF4J;
+* реальный запуск на Paper 1.21.11: статический HTML/CSS/JS/SVG/шрифты, gzip, Range/206, ETag/304, пользовательская 404;
+* HTTPS с сертификатом и ключом из `plugins/CobblemonPaper/tls/`;
+* PHP 8.5.4 (`cgi-fcgi`) через настоящий FastCGI: GET и POST (`PHP_OK:GET:4`, `PHP_POST:world:4`);
+* доменная валидация (421 для чужого Host), canonical HTTP→HTTPS редирект (308);
+* встроенный reverse proxy с host/path-prefix маршрутом и strip-prefix;
+* файловый watcher: изменение `web/index.html` отдаётся без перезапуска Paper;
+* корректная остановка listener-ов, watcher и PHP при выключении Paper.
 
 ### Ограничения
 
 * Внешний DNS, NAT/проброс портов и TLS-терминация на стороне хостинга — вне контроля плагина; SVCB/HTTPS-записи не пересылают TCP.
 * `https://домен` без порта работает только при соответствующем пробросе 443 → внутренний порт (с TLS на встроенном слушателе) или при внешнем reverse proxy. Настройте `canonical-url`, чтобы редиректы были корректными.
 * Изменения `web.yml`, `web.php.*`, `web.proxy.*` и файлов `tls/` применяются только после перезапуска Paper; команд перезагрузки нет. Изменения файлов сайта в `web/` применяются без перезапуска через watcher.
-* PHP требует установленного PHP Runtime; плагин не устанавливает пакеты и не запускает системные команды. Fallback `php -S` — не production-решение; предпочтителен `php-cgi`.
+* PHP требует установленного PHP Runtime; плагин не устанавливает пакеты и не запускает системные команды из HTTP-запросов. Fallback `php -S` — не production-решение; предпочтителен `php-cgi`.
+* Интеграционный тест проверяет HTTP reverse proxy; WebSocket-бридж и HTTPS-upstream в CI отдельно не запускались. PHP проверен GET/POST через `php-cgi` FastCGI; загрузки файлов (`$_FILES`) и PHP-сессии отдельным тестом не проверялись.
+* Автоопределение TLS-пары реализовано; в CI проверен основной путь с явными `tls/fullchain.pem` и `tls/privkey.pem`.
 * Встроенный reverse proxy буферизует тело ответа до 64 МБ и тело запроса до `web.proxy.max-body-bytes`; потоковая передача больших ответов не реализована.
 * Встроенный reverse proxy не выполняет проверку TLS-сертификатов upstream по пользовательскому trust store (используется стандартный JVM trust store).
 * Приватные ключи TLS должны быть нешифрованными PEM; путь по умолчанию — `plugins/CobblemonPaper/tls/privkey.pem`, при автообнаружении ищутся пары `fullchain*`/`cert*`/`chain*` + `privkey*`/`key*`/`private*`. Сертификаты с истёкшим сроком или неверной цепочкой отклоняются с ошибкой.
@@ -317,4 +333,4 @@ Fabric/Forge/NeoForge/Cobblemon-зависимостей нет. MySQL/HikariCP,
 
 ## Лицензия
 
-Оригинальный код и оригинальные ассеты проекта распространяются по проприетарной лицензии **All Rights Reserved** (см. `LICENSE`). Сторонние компоненты остаются под своими лицензиями; их перечень, копии лицензий и уведомления находятся в `THIRD_PARTY_NOTICES.md` и каталоге `third-party/`. JAR в репозиторий не загружается; CI только собирает, компилирует, запускает unit-тесты и проверяет создание JAR.
+Оригинальный код и оригинальные ассеты проекта распространяются по проприетарной лицензии **All Rights Reserved** (см. `LICENSE`). Сторонние компоненты остаются под своими лицензиями; их перечень, копии лицензий и уведомления находятся в `THIRD_PARTY_NOTICES.md` и каталоге `third-party/`. JAR в репозиторий не загружается; CI только собирает проект через Gradle Wrapper, запускает unit-тесты, проверяет итоговый Shadow JAR и выполняет интеграционный тест на реальном Paper 1.21.11.

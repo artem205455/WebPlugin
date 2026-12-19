@@ -7,16 +7,21 @@ web:
 
   # Local listener (loopback by default). Both listeners serve the same site,
   # static files, PHP and reverse proxy routes.
-  # Access: http://127.0.0.1:8081 or https://127.0.0.1:8081 (depending on web.ssl).
+  # 8081 is an internal loopback port: no container/external allocation is
+  # required for it. Access: http://127.0.0.1:8081 or https://127.0.0.1:8081
+  # (depending on web.ssl). Change it only if 8081 is busy inside the container.
   local:
     enabled: true
     host: "127.0.0.1"
     port: 8081
 
-  # Public listener. In a container/NAT environment the public IP is usually
-  # not assigned to an interface: bind 0.0.0.0 (or the container interface)
-  # and publish the port through the hosting provider/NAT/reverse proxy.
-  # Access: http://<host>:8080 or https://<host>:8080 (depending on web.ssl).
+  # Public listener. Replace 8080 with the port allocated to your container
+  # (any port you were given works; 8080 is only a default/example).
+  # In a container/NAT environment the public IP is usually not assigned to
+  # an interface: bind 0.0.0.0 (or the container interface) and publish the
+  # allocated port through the hosting provider/NAT/reverse proxy.
+  # Access: http://<host>:<allocated port> or https://<host>:<allocated port>
+  # (depending on web.ssl).
   public:
     enabled: true
     host: "0.0.0.0"
@@ -44,6 +49,8 @@ web:
     certificate: "tls/fullchain.pem"
     private-key: "tls/privkey.pem"
     # Optional HTTP listener on web.public.host that redirects to HTTPS.
+    # It is NOT opened unless redirect-http-to-https is true; if enabled, set
+    # redirect-port to a port allocated to the container (80 is only a default).
     redirect-http-to-https: false
     redirect-port: 80
     # TLS protocol versions passed to the engine (TLS 1.2 and 1.3 only).

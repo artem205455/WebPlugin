@@ -122,6 +122,8 @@ server:
 `config.yml` содержит только `general.debug` (подробные строки в логах плагина).  
 Неизвестные пользовательские ключи не удаляются; отсутствующие значения по умолчанию добавляются в память, файл перезаписывается только при миграции версии.
 
+`8080`, `8081`, `80` и `443` в примерах/значениях по умолчанию — это только примеры, а не обязательные внешние порты контейнера. Впишите свои выделенные порты в `web.yml`: `web.public.port` — порт, выделенный контейнеру для сайта/прокси; `web.local.port` — внутренний loopback-порт (по умолчанию `8081`, внешний проброс для него не нужен, можно оставить или сменить, если он занят). Порт `443` нигде не bind-ится и нужен только в `canonical-url`/при внешнем пробросе 443 → ваш порт; `web.ssl.redirect-port` открывается только при `redirect-http-to-https: true` — тогда укажите для него отдельный выделенный порт (или оставьте редирект выключенным). JSON-конфигурация не нужна: используется только `web.yml`.
+
 При миграции `web.yml` с `config-version` 1–2 на 3 удаляются ключи, принадлежавшие удалённым панели/API: `web.security.authentication`, `web.security.username`, `web.security.session-timeout`, `web.security.csrf-protection`, `web.security.login-attempts`, `web.security.login-window-seconds`, `web.security.login-lockout-seconds` и вся секция `web.api`. Остальные пользовательские значения сохраняются.
 
 При миграции `web.yml` с `config-version` 1–3 на 4 старые ключи `web.host` и `web.port` переносятся в `web.public.host` и `web.public.port` (значения пользователя сохраняются), после чего старые ключи удаляются; `web.local` получает безопасные значения по умолчанию `127.0.0.1:8081`. Если `web.public.host`/`web.public.port` не заданы в новом файле, парсер также использует старые `web.host`/`web.port` как fallback. Публичный и локальный порты должны различаться, если оба слушателя включены; `web.ssl.redirect-port` должен отличаться от их портов.
@@ -307,7 +309,7 @@ Workflow `.github/workflows/build.yml` на JDK 21 (Temurin) используе�
 
 Успешный запуск: https://github.com/artem205455/WebPlugin/actions/runs/50065990730 (job `154348742966`, коммит `0f25fbb`, длительность ~2m 17s, заключение `success`). В нём подтверждены:
 
-* сборка и unit-тесты (`PathSecurityTest`, `ProxyHeadersTest`, `WebConfigTest`, включая значения по умолчанию локального и публичного listener-ов, совместимость со старым `web.yml` и отклонение некорректных/конфликтных портов);
+* сборка и unit-тесты (`PathSecurityTest`, `ProxyHeadersTest`, `WebConfigTest`, включая значения по умолчанию локального и публичного listener-ов, совместимость со старым `web.yml`, произвольные выделенные порты и отклонение некорректных/конфликтных портов);
 * итоговый Shadow JAR: класс плагина, `plugin.yml` без commands/permissions, дефолтные ресурсы, relocated Ktor/Netty/BouncyCastle, отсутствие Paper/Bukkit/Minecraft/Fabric/Forge/NeoForge и не reloca-нутых Ktor/Netty/BouncyCastle/SLF4J;
 * реальный запуск на Paper 1.21.11 (HTTPS-фаза):
   * одновременная работа локального listener-а `127.0.0.1:<port>` и публичного listener-а `0.0.0.0:<port>` с PEM-сертификатом и ключом из `plugins/CobblemonPaper/tls/`;

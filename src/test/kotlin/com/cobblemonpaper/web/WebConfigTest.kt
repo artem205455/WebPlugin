@@ -108,6 +108,41 @@ class WebConfigTest {
     }
 
     @Test
+    fun `arbitrary allocated ports parse without default or redirect ports`() {
+        val yaml = defaults()
+        yaml.set("web.local.enabled", true)
+        yaml.set("web.local.host", "127.0.0.1")
+        yaml.set("web.local.port", 23000)
+        yaml.set("web.public.enabled", true)
+        yaml.set("web.public.host", "0.0.0.0")
+        yaml.set("web.public.port", 23001)
+        yaml.set("web.ssl.enabled", false)
+        yaml.set("web.ssl.redirect-http-to-https", false)
+
+        val config = WebConfigParser.parse(yaml)
+        assertTrue(config.localListener.enabled)
+        assertEquals(23000, config.localListener.port)
+        assertTrue(config.publicListener.enabled)
+        assertEquals(23001, config.publicListener.port)
+        assertFalse(config.ssl.redirectHttpToHttps)
+    }
+
+    @Test
+    fun `allocated redirect port may also be arbitrary`() {
+        val yaml = defaults()
+        yaml.set("web.local.port", 23100)
+        yaml.set("web.public.port", 23101)
+        yaml.set("web.ssl.enabled", true)
+        yaml.set("web.ssl.redirect-http-to-https", true)
+        yaml.set("web.ssl.redirect-port", 23102)
+        yaml.set("web.ssl.auto-detect", true)
+
+        val config = WebConfigParser.parse(yaml)
+        assertTrue(config.ssl.redirectHttpToHttps)
+        assertEquals(23102, config.ssl.redirectPort)
+    }
+
+    @Test
     fun `valid custom web configuration parses`() {
         val yaml = defaults()
         yaml.set("web.local.enabled", true)
